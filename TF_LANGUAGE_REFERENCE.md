@@ -1,6 +1,6 @@
 # Text-Fabric API: Language Reference
  
-Compiled December 2026 from the [official cheatsheet](https://annotation.github.io/text-fabric/tf/cheatsheet.html) and the `Text`, `Locality`, `Search`, search-usage and display-options pages.
+Compiled December 2026 from the [official cheatsheet](https://annotation.github.io/text-fabric/tf/cheatsheet.html) and the `Text`, `Locality`, `Search`, search-usage and display-options pages. `T.text()` and search behaviour were checked against the source (commit `ffa490aa`); where it differs from the upstream docs, this reference follows the source.
  
 **Reading this document**
  
@@ -278,7 +278,9 @@ Format selection when `fmt` is not given:
 2. otherwise `text-orig-full`;
 3. otherwise nodes are shown as type plus number.
  
-An explicit `fmt` always wins and determines the type descended to. An undefined `fmt` logs an error; the documentation says it returns `None`, while the source shown there returns `""`.
+An explicit `fmt` always wins and determines the type descended to. An undefined `fmt` logs an error and returns the empty string `""`, not `None`.
+ 
+Step 3 is what the upstream docs describe. Reading the source suggests that a missing `text-orig-full` raises `KeyError` instead (untested).
  
 ```python
 T.text(verse)                              # default format
@@ -397,7 +399,17 @@ S.tweakPerformance(silent="auto", **kwargs)
  
 **Result shape.** Each result is a tuple with one node per atom line, in template order. Atoms inside quantifiers are not included.
  
-**Container type.** A positive `limit` collects that many results. Without one, results are usually produced lazily by a generator. The upstream "Returns" paragraph words this the other way round from its own notes, so write code that works for either: iterate, or wrap in `tuple()`. Do not call `len()` on the raw result.
+**Return type of `search` and `fetch`:**
+ 
+| Situation | Returns |
+|---|---|
+| `limit=None` (default) | generator |
+| positive `limit` | tuple of at most `limit` results |
+| `limit=0` or negative | tuple of all results, up to the fail limit |
+| `shallow` is truthy | set; `limit` is ignored |
+| template has errors | `[]`, or `set()` if `shallow` |
+ 
+These results are **not sorted**; use `sorted(results, key=N.sortKeyTuple)` for canonical order.
  
 **`shallow`:**
  
@@ -406,6 +418,8 @@ S.tweakPerformance(silent="auto", **kwargs)
 | `False` / `0` | Full result tuples |
 | `True` / `1` | Set of nodes matching the first atom |
 | `n ≥ 2` | Set of tuples truncated to `n` members |
+ 
+From the source (untested): with a one-atom template any truthy `shallow` gives a set of nodes, and `n` should not exceed the number of atoms.
  
 **`sets`:** a dict of named node sets, each usable in the template wherever a node type is.
  
@@ -421,7 +435,7 @@ for tup in S.fetch(limit=10):
     print(S.glean(tup))
 ```
  
-A safety "fail limit" (a multiple of `maxNode`) applies when no positive `limit` is given; exceeding it produces a warning.
+A safety "fail limit" (4 × `maxNode`) applies when no positive `limit` is given; exceeding it produces a warning.
  
 ---
  
@@ -653,10 +667,11 @@ Prefer the `L`, `T` and `N` methods over reading these directly.
 ### 11.2 Search
  
 ```python
-results = A.search(query, sets=None, shallow=False, limit=None)  # † arguments
+results = A.search(query, silent="auto", sets=None, shallow=False,
+                   sort=True, limit=None)
 ```
  
-`A.search()` runs the query, reports the number of results and returns them † as a sorted list. It also configures the display to show the features named in the query.
+`A.search()` runs the query, reports the number of results and returns a list in canonical order (a set if `shallow`). `sort` may be `False` or a custom key function. It also configures the display to show the features used in the query.
  
 ### 11.3 Display
  
@@ -993,7 +1008,10 @@ def window(w, size=3):
 | `<` used where slot order is meant | `<` is canonical order; `<<` is "entirely before" |
 | Tabs in templates | Indent with spaces |
 | Spaces around `=` in feature specs | Write `sp=verb` |
-| `len()` on `S.search()` output | Use `tuple()` first, or `S.count()` |
+| `len()` on `S.search()` output without `limit` | It is a generator: use `tuple()` first, or `S.count()` |
+| Expecting `S.search()` results to be sorted | Use `A.search()` or `N.sortKeyTuple` |
+| Testing `T.text()` for `None` on a bad format | It returns `""` |
+| Calling `S.results()` (shown in upstream docstrings) | Use `S.fetch()` |
 | `.f#g.` matching nodes without values | Add feature conditions on both atoms |
 | Hard-coding BHSA names for other corpora | Check `F.otype.all`, `Fall()`, `T.formats` |
  
